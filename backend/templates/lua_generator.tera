@@ -1,0 +1,142 @@
+-- Professional Strategy generated from Scanner Pattern (Quant-Optimized)
+-- This strategy implements a sequence of microstructure stages.
+
+local CONFIG = {
+    tickers             = {{ tickers }},
+    -- Entry management
+    max_entry_spread    = 15.0,     -- Don't enter if spread > 15 bps
+    dedup_window_ms     = 10 * 60 * 1000, -- 10 minutes between entries per ticker
+
+    -- Risk & Size
+    size_mult           = 0.5,      -- 50% of base risk size
+
+    -- Exit Strategy (bps = 0.01%)
+    tp_bps              = 45.0,     -- Target profit (+0.45%)
+    sl_bps              = 25.0,     -- Stop loss (-0.25%)
+    be_activation_bps   = 15.0,     -- Move to break-even at +0.15%
+    be_profit_bps       = 2.0,      -- Break-even exit covers commission
+    time_limit_ms       = 5 * 60 * 1000, -- Max 5 minutes in trade
+}
+
+-- Persistent state
+local state = {
+    positions = {},      -- ticker -> {entry_price, entry_time, max_pnl, is_be}
+    last_trade_ms = {},  -- ticker -> time_ms (last entry)
+    stage_times = {},    -- ticker -> { [stage_idx] = last_hit_ms }
+}
+
+local function to_num(v, fb) 
+    local n = tonumber(v) 
+    if not n or n ~= n or math.abs(n) == math.huge then return fb or 0 end
+    return n
+end
+
+function on_tick(ticker, snapshot)
+    -- 0. Prepare core variables
+    local now_ms    = to_num(snapshot.time_ms, 0)
+    local mid_price = to_num(snapshot.mid_price, 0)
+    local best_bid  = to_num(snapshot.best_bid, 0)
+    local best_ask  = to_num(snapshot.best_ask, 0)
+    local spread_bps = to_num(snapshot.spread_bps, 999)
+
+    -- Aliases for logic and formulas
+    local mid = mid_price
+    local bid = best_bid
+    local ask = best_ask
+    local spread = spread_bps
+
+    if now_ms <= 0 or mid <= 0 then return "hold" end
+
+    -- 0.1 Persistent state initialization
+    if not state.stage_times[ticker] then state.stage_times[ticker] = {} end
+    if not state.last_trade_ms[ticker] then state.last_trade_ms[ticker] = 0 end
+
+    -- 0.2 Localize microstructure metrics for performance and robustness
+{% for metric in metrics %}
+    local {{ metric.var_name }} = to_num(snapshot.{{ metric.sql_name }}, 0)
+{% endfor %}
+
+    -- 1. Position & Exit Logic
+    if snapshot.in_position then
+        local pos = state.positions[ticker]
+        if not pos then
+            -- Emergency state recovery: assume mid as entry
+            state.positions[ticker] = { entry_price = mid, entry_time = now_ms, max_pnl = 0, is_be = false }
+            return "hold"
+        end
+
+        local pnl_bps = ({{ pnl_formula }}) * 10000
+        local age_ms  = now_ms - pos.entry_time
+        if pnl_bps > pos.max_pnl then pos.max_pnl = pnl_bps end
+
+        -- Break-even logic
+        if not pos.is_be and pnl_bps >= CONFIG.be_activation_bps then
+            pos.is_be = true
+            notify("telegram", string.format("🔒 <b>BE</b> %s @ %.2f | +%.1f bps", ticker, mid, pnl_bps))
+        end
+
+        local exit_reason = nil
+        if pnl_bps >= CONFIG.tp_bps then exit_reason = "TP_TARGET"
+        elseif pnl_bps <= -CONFIG.sl_bps then exit_reason = "STOP_LOSS"
+        elseif pos.is_be and pnl_bps <= CONFIG.be_profit_bps then exit_reason = "BREAK_EVEN"
+        elseif age_ms >= CONFIG.time_limit_ms then exit_reason = "TIMEOUT"
+        end
+
+        if exit_reason then
+            local emoji = (pnl_bps >= 0) and "✅" or "❌"
+            notify("telegram", string.format("%s <b>EXIT</b> %s | %s | PnL: %+.1f bps", emoji, ticker, exit_reason, pnl_bps))
+            state.positions[ticker] = nil
+            state.last_trade_ms[ticker] = now_ms
+            return { signal = "exit", reason = exit_reason }
+        end
+        
+        -- Check Stage-based Exit Signal
+{% if exit_stage_idx %}
+        if state.stage_times[ticker][{{ exit_stage_idx }}] == now_ms then
+            notify("telegram", string.format("🛑 <b>EXIT (Pattern)</b> %s | PnL: %+.1f bps", ticker, pnl_bps))
+            state.positions[ticker] = nil
+            state.last_trade_ms[ticker] = now_ms
+            return { signal = "exit", reason = "EXIT_PATTERN_SIGNAL" }
+        end
+{% endif %}
+        return "hold"
+    end
+
+    -- 2. Entry Cooldown
+    local last_entry = state.last_trade_ms[ticker]
+    if (now_ms - last_entry) < CONFIG.dedup_window_ms then return "hold" end
+
+    -- 3. Pattern Recognition (Sequence of Stages)
+
+{% for stage in stages %}
+    -- Stage {{ loop.index }}: {{ stage.label }}
+    if {{ stage.lua_cond }} then
+        state.stage_times[ticker][{{ loop.index }}] = now_ms
+    end
+{% endfor %}
+
+    -- 4. Entry Trigger: check if Stage {{ entry_stage_idx }} (Entry) happened just now
+    local s{{ entry_stage_idx }}_hit_now = state.stage_times[ticker][{{ entry_stage_idx }}] == now_ms
+    if s{{ entry_stage_idx }}_hit_now and not snapshot.in_position then
+{% if check_prev_conds %}
+        if {{ check_prev_conds }} then
+{% else %}
+        if true then
+{% endif %}
+            -- Safety: don't enter on crazy spreads
+            if spread > CONFIG.max_entry_spread then return "hold" end
+
+            state.positions[ticker] = { entry_price = {{ price_var }}, entry_time = now_ms, max_pnl = 0, is_be = false }
+            state.last_trade_ms[ticker] = now_ms
+            notify("telegram", string.format("{{ signal_label }} %s @ %.2f", ticker, {{ price_var }}))
+            return {
+                signal = "{{ signal_type }}",
+                price = {{ price_var }},
+                size_mult = CONFIG.size_mult,
+                reason = "PATTERN_CONFIRMED"
+            }
+        end
+    end
+
+    return "hold"
+end

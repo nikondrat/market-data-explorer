@@ -1,0 +1,175 @@
+{
+  "version": "1.0",
+  "templates": [
+    {
+      "id": "top_liquidity_tickers",
+      "name": "Top Liquidity Tickers",
+      "description": "Find tickers with highest total capacity (liquidity)",
+      "category": "liquidity",
+      "sql": "SELECT ticker, AVG(total_capacity_rub) as avg_capacity, AVG(spread_bps) as avg_spread FROM market_data_metrics WHERE time >= ? AND time <= ? GROUP BY ticker ORDER BY avg_capacity DESC LIMIT ?",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 10}
+      ]
+    },
+    {
+      "id": "imbalance_analysis",
+      "name": "Order Book Imbalance Analysis",
+      "description": "Analyze bid/ask imbalance patterns for a ticker",
+      "category": "microstructure",
+      "sql": "SELECT time, ticker, imbalance_top1, imbalance_top5, pressure_score, bid_capacity_rub, ask_capacity_rub FROM market_data_metrics WHERE ticker = ? AND time >= ? AND time <= ? ORDER BY time",
+      "parameters": [
+        {"name": "ticker", "type": "string", "required": true},
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true}
+      ]
+    },
+    {
+      "id": "spread_volatility",
+      "name": "Spread Volatility",
+      "description": "Calculate spread statistics and volatility",
+      "category": "spread",
+      "sql": "SELECT ticker, AVG(spread_bps) as avg_spread, STDDEV(spread_bps) as spread_volatility, MIN(spread_bps) as min_spread, MAX(spread_bps) as max_spread FROM market_data_metrics WHERE time >= ? AND time <= ? GROUP BY ticker HAVING COUNT(*) >= ? ORDER BY spread_volatility DESC",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "min_observations", "type": "integer", "default": 100}
+      ]
+    },
+    {
+      "id": "capacity_ratio_extremes",
+      "name": "Capacity Ratio Extremes",
+      "description": "Find moments with extreme bid/ask capacity imbalances",
+      "category": "microstructure",
+      "sql": "SELECT time, ticker, bid_capacity_rub, ask_capacity_rub, (bid_capacity_rub / NULLIF(ask_capacity_rub, 0)) as capacity_ratio FROM market_data_metrics WHERE ticker = ? AND time >= ? AND time <= ? AND bid_capacity_rub > 0 AND ask_capacity_rub > 0 ORDER BY ABS((bid_capacity_rub / ask_capacity_rub) - 1) DESC LIMIT ?",
+      "parameters": [
+        {"name": "ticker", "type": "string", "required": true},
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 50}
+      ]
+    },
+    {
+      "id": "pressure_score_distribution",
+      "name": "Pressure Score Distribution",
+      "description": "Analyze distribution of pressure scores across tickers",
+      "category": "pressure",
+      "sql": "SELECT ticker, AVG(pressure_score) as avg_pressure, STDDEV(pressure_score) as pressure_std, MIN(pressure_score) as min_pressure, MAX(pressure_score) as max_pressure, COUNT(*) as observations FROM market_data_metrics WHERE time >= ? AND time <= ? GROUP BY ticker ORDER BY avg_pressure DESC",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true}
+      ]
+    },
+    {
+      "id": "time_series_ticker",
+      "name": "Time Series for Ticker",
+      "description": "Complete time series of all metrics for a specific ticker",
+      "category": "timeseries",
+      "sql": "SELECT * FROM market_data_metrics WHERE ticker = ? AND time >= ? AND time <= ? ORDER BY time",
+      "parameters": [
+        {"name": "ticker", "type": "string", "required": true},
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true}
+      ]
+    },
+    {
+      "id": "correlation_analysis",
+      "name": "Spread-Capacity Correlation",
+      "description": "Analyze correlation between spread and total capacity",
+      "category": "correlation",
+      "sql": "SELECT ticker, CORR(spread_bps, total_capacity_rub) as spread_capacity_corr, COUNT(*) as n_observations FROM market_data_metrics WHERE time >= ? AND time <= ? GROUP BY ticker HAVING COUNT(*) >= ? ORDER BY ABS(spread_capacity_corr) DESC",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "min_observations", "type": "integer", "default": 100}
+      ]
+    },
+    {
+      "id": "cte_join_with_capacity",
+      "name": "Filtered signals with total capacity (CTE + JOIN)",
+      "description": "CTE filters rows; JOIN with base table adds total_capacity_rub. Use s./m. prefixes in SELECT/ORDER BY to avoid ambiguous column error in DuckDB.",
+      "category": "microstructure",
+      "sql": "WITH filtered AS (SELECT ticker, time, mid_price, spread_bps, imbalance_top5 FROM market_data_metrics WHERE ticker = ? AND time >= ? AND time <= ? AND spread_bps > 0.1 AND spread_bps < 1000) SELECT s.ticker, s.time, s.mid_price, s.spread_bps, s.imbalance_top5, m.total_capacity_rub FROM filtered s JOIN market_data_metrics m ON s.ticker = m.ticker AND s.time = m.time ORDER BY s.ticker, s.time LIMIT ?",
+      "parameters": [
+        {"name": "ticker", "type": "string", "required": true},
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 100}
+      ]
+    },
+    {
+      "id": "ofi_rsi_volume_analysis",
+      "name": "OFI + RSI + Volume",
+      "description": "Strong order flow (OFI), RSI extremes, and trade volume in 1m bucket",
+      "category": "flow",
+      "sql": "SELECT time, ticker, mid_price, spread_bps, ofi, rsi_14, vol_range_pct, volume_1m, buy_vol_1m, sell_vol_1m FROM market_data_metrics WHERE ticker = ? AND time >= ? AND time <= ? AND ofi IS NOT NULL ORDER BY ABS(ofi) DESC LIMIT ?",
+      "parameters": [
+        {"name": "ticker", "type": "string", "required": true},
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 200}
+      ]
+    },
+    {
+      "id": "strong_momentum_cross_ticker",
+      "name": "Strong momentum (cross-ticker)",
+      "description": "Rows with largest absolute momentum_pct in the window (RS/corr vs benchmark not exposed in API)",
+      "category": "flow",
+      "sql": "SELECT time, ticker, mid_price, momentum_pct, spread_bps, vpin FROM market_data_metrics WHERE time >= ? AND time <= ? AND momentum_pct IS NOT NULL ORDER BY ABS(momentum_pct) DESC LIMIT ?",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 100}
+      ]
+    },
+    {
+      "id": "rotation_per_ticker",
+      "name": "Rotation per ticker (momentum, change_pct)",
+      "description": "Per-ticker aggregates: max momentum_pct (filtered) and avg_change_pct_2m from minute buckets + LAG for report change_pct",
+      "category": "flow",
+      "sql": "WITH minute_buckets AS (SELECT ticker, date_trunc('minute', time) AS minute, FIRST(mid_price) AS mid_price, MAX(CASE WHEN momentum_pct IS NOT NULL AND ABS(momentum_pct) <= 100 THEN momentum_pct END) AS momentum_pct FROM market_data_metrics WHERE time >= ? AND time <= ? AND spread_bps > 0.1 AND spread_bps < 1000 GROUP BY ticker, date_trunc('minute', time)), with_lag AS (SELECT ticker, minute, mid_price, momentum_pct, LAG(mid_price, 2) OVER (PARTITION BY ticker ORDER BY minute) AS price_2min_ago FROM minute_buckets), with_change AS (SELECT ticker, momentum_pct, CASE WHEN price_2min_ago IS NOT NULL AND price_2min_ago > 0 THEN (mid_price - price_2min_ago) / price_2min_ago * 100 END AS change_pct_2m FROM with_lag) SELECT ticker, MAX(momentum_pct) AS max_momentum_pct, AVG(change_pct_2m) AS avg_change_pct_2m, COUNT(*) AS total_minutes FROM with_change GROUP BY ticker HAVING COUNT(*) >= 10 ORDER BY ABS(AVG(change_pct_2m)) DESC NULLS LAST LIMIT ?",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 10000}
+      ]
+    },
+    {
+      "id": "toxicity_trigger_export",
+      "name": "Toxicity spike → price change (Hypothesis 2)",
+      "description": "One row per minute where toxicity_proxy > 1000: toxicity_proxy, mid_price, bid/ask capacity, change_pct_1m_later, change_pct_2m_later for regression (toxicity as trigger of next-minute move)",
+      "category": "hypothesis",
+      "sql": "WITH by_minute AS (SELECT ticker, date_trunc('minute', time) AS minute, FIRST(mid_price) AS mid_price, MAX(toxicity_proxy) AS max_toxicity, AVG(bid_capacity_rub) AS bid_capacity_rub, AVG(ask_capacity_rub) AS ask_capacity_rub, MAX(spread_bps) AS spread_bps FROM market_data_metrics WHERE time >= ? AND time <= ? AND spread_bps > 0.1 AND spread_bps < 1000 GROUP BY ticker, date_trunc('minute', time)), with_lead AS (SELECT ticker, minute, mid_price, max_toxicity, bid_capacity_rub, ask_capacity_rub, spread_bps, LEAD(mid_price, 1) OVER (PARTITION BY ticker ORDER BY minute) AS mid_1min_later, LEAD(mid_price, 2) OVER (PARTITION BY ticker ORDER BY minute) AS mid_2min_later FROM by_minute) SELECT ticker, minute, max_toxicity AS toxicity_proxy, mid_price, bid_capacity_rub, ask_capacity_rub, spread_bps, CASE WHEN mid_price > 0 AND mid_1min_later IS NOT NULL THEN (mid_1min_later - mid_price) / mid_price * 100 END AS change_pct_1m_later, CASE WHEN mid_price > 0 AND mid_2min_later IS NOT NULL THEN (mid_2min_later - mid_price) / mid_price * 100 END AS change_pct_2m_later FROM with_lead WHERE max_toxicity > 1000 AND mid_1min_later IS NOT NULL ORDER BY ticker, minute LIMIT ?",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 10000}
+      ]
+    },
+    {
+      "id": "wall_smear_export",
+      "name": "Wall smear events (cross-ticker)",
+      "description": "Minutes with large_wall_bid/ask; cap per ticker so several tickers appear; includes change_pct_1m_later, change_pct_2m_later and liquidity.",
+      "category": "hypothesis",
+      "sql": "WITH minute_buckets AS (SELECT ticker, date_trunc('minute', time) AS minute, FIRST(mid_price) AS mid_price, MAX(large_wall_bid) AS large_wall_bid, MAX(large_wall_ask) AS large_wall_ask, AVG(imbalance_top5) AS imbalance_top5, AVG(spread_bps) AS spread_bps, AVG(bid_capacity_rub) AS bid_capacity_rub, AVG(ask_capacity_rub) AS ask_capacity_rub FROM market_data_metrics WHERE time >= ? AND time <= ? AND spread_bps > 0.1 AND spread_bps < 1000 GROUP BY ticker, date_trunc('minute', time)), with_lead AS (SELECT ticker, minute, mid_price, large_wall_bid, large_wall_ask, imbalance_top5, spread_bps, bid_capacity_rub, ask_capacity_rub, LEAD(mid_price, 1) OVER (PARTITION BY ticker ORDER BY minute) AS mid_1min_later, LEAD(mid_price, 2) OVER (PARTITION BY ticker ORDER BY minute) AS mid_2min_later FROM minute_buckets), wall_smear_events AS (SELECT ticker, minute, mid_price, large_wall_bid, large_wall_ask, imbalance_top5, spread_bps, bid_capacity_rub, ask_capacity_rub, CASE WHEN mid_price > 0 AND mid_1min_later IS NOT NULL THEN (mid_1min_later - mid_price) / mid_price * 100 ELSE NULL END AS change_pct_1m_later, CASE WHEN mid_price > 0 AND mid_2min_later IS NOT NULL THEN (mid_2min_later - mid_price) / mid_price * 100 ELSE NULL END AS change_pct_2m_later FROM with_lead WHERE (large_wall_bid IS NOT NULL OR large_wall_ask IS NOT NULL) AND mid_1min_later IS NOT NULL AND ABS((mid_1min_later - mid_price) / mid_price * 100) <= 30), numbered AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY minute) AS rn FROM wall_smear_events) SELECT ticker, minute, large_wall_bid, large_wall_ask, imbalance_top5, spread_bps, bid_capacity_rub, ask_capacity_rub, change_pct_1m_later, change_pct_2m_later FROM numbered WHERE rn <= 350 ORDER BY ticker, minute LIMIT ?",
+      "parameters": [
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true},
+        {"name": "limit", "type": "integer", "default": 10000}
+      ]
+    },
+    {
+      "id": "depth_heatmap_row_volume_pilot",
+      "name": "Depth heatmap — оценка строк metrics (пилот фазы 11)",
+      "description": "Число строк market_data_metrics на тикер за интервал (≈ снимки с embedded L2). Поле rough_emb_l2_only_mb — грубая нижняя оценка только 80 числовых уровней L2 как DOUBLE (640 байт/строка); реальный размер Parquet с метриками выше. Для GB/день умножьте metrics_rows на фактический средний размер строки или смотрите размер файлов архива.",
+      "category": "microstructure",
+      "sql": "SELECT ticker, CAST(COUNT(*) AS BIGINT) AS metrics_rows, ROUND(CAST(COUNT(*) AS DOUBLE) * 640.0 / 1024.0 / 1024.0, 6) AS rough_emb_l2_only_mb FROM market_data_metrics WHERE ticker = ? AND time >= ? AND time <= ? GROUP BY ticker",
+      "parameters": [
+        {"name": "ticker", "type": "string", "required": true},
+        {"name": "start_time", "type": "datetime", "required": true},
+        {"name": "end_time", "type": "datetime", "required": true}
+      ]
+    }
+  ]
+}

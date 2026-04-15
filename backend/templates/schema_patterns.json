@@ -1,0 +1,33 @@
+{
+  "version": "1",
+  "tables": {
+    "market_data_l2": {
+      "column_patterns": [
+        {
+          "prefix": "bid_price",
+          "n_min": 1,
+          "n_max": 20,
+          "type": "DOUBLE"
+        },
+        {
+          "prefix": "bid_qty",
+          "n_min": 1,
+          "n_max": 20,
+          "type": "DOUBLE"
+        },
+        {
+          "prefix": "ask_price",
+          "n_min": 1,
+          "n_max": 20,
+          "type": "DOUBLE"
+        },
+        {
+          "prefix": "ask_qty",
+          "n_min": 1,
+          "n_max": 20,
+          "type": "DOUBLE"
+        }
+      ]
+    }
+  }
+}

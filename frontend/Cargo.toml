@@ -1,0 +1,68 @@
+[package]
+name = "jitro-market-data-explorer"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+# Live WebSocket overlay in Explorer (checkbox + forming candle from stream). Off in default builds.
+live_feed = []
+# VPVR, микропанели, LIQ/MICRO/ANOM в шапке, оверлеи ice/wall, flow на свече — см. `src/archived_micro_charts/`
+archived_micro_charts = []
+
+[[bin]]
+name = "market-data-explorer"
+path = "src/main.rs"
+
+[dependencies]
+# GUI - обновлены до последних стабильных версий
+egui = "0.29"
+eframe = { version = "0.29", default-features = true }
+egui_plot = "0.29"
+egui_extras = { version = "0.29", features = ["image"] }
+
+# HTTP client
+reqwest = { version = "0.11", features = ["json", "blocking"] }
+urlencoding = "2.1"
+tokio = { version = "1.0", features = ["full"] }
+
+# WebSocket
+tokio-tungstenite = "0.21"
+futures-util = "0.3"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+bincode = { version = "2", features = ["serde"] }
+jitro-engine = { path = "../shared/rust-crates/jitro-engine" }
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+
+# Error handling
+anyhow = "1.0"
+
+# Config and project paths
+directories = "5.0"
+toml = "0.8"
+rfd = "0.14"
+# Local research DB (blocks/research.db)
+rusqlite = { version = "0.31", features = ["bundled"] }
+
+# Logging
+tracing = "0.1"
+
+# CSV export for query results
+csv = "1.3"
+
+# System notifications (macOS with sound)
+notify-rust = "4"
+mac-notification-sys = "0.6"
+
+# Скриншот области → буфер обмена (RGBA)
+arboard = { version = "3.6", features = ["image-data"] }
+
+[profile.release]
+opt-level = 3
+lto = true

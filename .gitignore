@@ -1,0 +1,48 @@
+# Build artifacts
+**/target/
+**/dist/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.sublime-*
+
+# OS
+.DS_Store
+*~
+
+# Local data (не публикуем реальные данные)
+*.duckdb
+*.duckdb.*
+*.parquet
+# Exception: demo database for demonstration
+!archive/market_data_demo.duckdb
+# Demo instruments / snapshot (public repo)
+!archive/instruments.parquet
+!archive/instruments_snapshot.parquet
+# Demo slice: calculated_metrics (e.g. one day, few tickers)
+!archive/calculated_metrics/
+!archive/calculated_metrics/**/
+!archive/calculated_metrics/**/*.parquet
+# Demo raw ticks (trades tape); only T-rows for selected tickers
+!archive/raw/
+!archive/raw/**/*.parquet
+
+# Environment (публикуем только .env.example)
+.env
+
+# Logs
+*.log
+
+# Coverage
+*.coveragerc
+htmlcov/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Rust
+Cargo.lock

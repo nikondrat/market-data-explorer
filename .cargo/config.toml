@@ -1,0 +1,12 @@
+# DuckDB: линковка с библиотекой из Homebrew (brew install duckdb).
+# Путь через opt/duckdb — там лежат lib и include. На Intel Mac: /usr/local/opt/duckdb.
+# В Docker/CI .cargo не копируется — там используется feature "bundled" у duckdb (сборка из исходников).
+[env]
+DUCKDB_LIB_DIR = "/opt/homebrew/opt/duckdb/lib"
+DUCKDB_INCLUDE_DIR = "/opt/homebrew/opt/duckdb/include"
+
+[build]
+# sccache: кэширует артефакты компиляции между запусками.
+# Повторная сборка зависимостей занимает ~10–15 сек вместо 5+ минут.
+# Установка: brew install sccache
+rustc-wrapper = "/opt/homebrew/bin/sccache"

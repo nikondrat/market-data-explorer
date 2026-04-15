@@ -1,0 +1,90 @@
+[package]
+name = "jitro-market-data-backend"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "jitro_market_data_backend"
+path = "src/lib.rs"
+
+[[bin]]
+name = "market-data-backend"
+path = "src/main.rs"
+
+[[bin]]
+name = "export-instruments-snapshot"
+path = "src/bin/export_instruments_snapshot.rs"
+
+[dependencies]
+# Shared crates (included in this repo)
+jitro-math = { path = "../shared/rust-crates/jitro-math" }
+jitro-indicators = { path = "../shared/rust-crates/jitro-indicators" }
+jitro-features = { path = "../shared/rust-crates/jitro-features" }
+jitro-engine = { path = "../shared/rust-crates/jitro-engine" }
+
+# Replay functionality is part of the full trading stack (jitroradar)
+# and is not included in the public explorer demo
+
+# Web framework
+axum = { version = "0.7", features = ["ws"] }
+tokio = { version = "1.0", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "timeout", "compression-gzip"] }
+
+# Database: link to system DuckDB. Пути из Homebrew заданы в корне репо в .cargo/config.toml [env]
+# (DUCKDB_LIB_DIR, DUCKDB_INCLUDE_DIR). На Intel Mac: в .cargo/config.toml укажи /usr/local вместо /opt/homebrew.
+# Если brew не ставит lib: https://github.com/duckdb/duckdb/releases или DUCKDB_DOWNLOAD_LIB=1.
+duckdb = { version = "1.4", features = ["chrono"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sonic-rs = "0.5"
+bincode = { version = "2", features = ["serde"] }
+
+regex = "1.10"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Time
+chrono = { version = "0.4", features = ["serde"] }
+
+# In-memory concurrent cache for OHLCV responses
+dashmap = "6"
+
+# Live ZMQ ingest (optional)
+zmq = "0.10"
+rust_decimal = { version = "1.0", features = ["serde-float"] }
+tokio-tungstenite = "0.21"
+futures-util = "0.3"
+
+# Redis cache
+redis = { version = "0.25", features = ["tokio-comp"] }
+bb8-redis = "0.15"
+
+# Environment
+dotenvy = "0.15"
+tempfile = "3.14"
+
+# UUID
+uuid = { version = "1.0", features = ["v4", "serde"] }
+
+# SQL parse/normalize for autofix
+sqlparser = "0.45"
+
+# Tera: scanner Lua codegen template only
+tera = "1.19"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
